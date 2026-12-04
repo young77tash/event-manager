@@ -56,47 +56,22 @@ function App() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
-  const [online, setOnline] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const today = getToday();
 
   useEffect(() => {
     request("/api/events")
-      .then((data) => {
-        setEvents(data);
-        setOnline(true);
-      })
+      .then(setEvents)
       .catch(() => {
-        setOnline(false);
         setError("Не вдалося підключитися до сервера");
-      });
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  async function refreshEvents() {
-    try {
-      const data = await request("/api/events");
-
-      setEvents(data);
-      setOnline(true);
-    } catch (error) {
-      setOnline(false);
-      throw error;
-    }
-  }
-
-  async function refresh() {
-    setBusy(true);
-    setError("");
-    setSuccess("");
-
-    try {
-      await refreshEvents();
-      setSuccess("Дані оновлено");
-    } catch {
-      setError("Не вдалося оновити дані");
-    } finally {
-      setBusy(false);
-    }
+  async function loadEvents() {
+    const data = await request("/api/events");
+    setEvents(data);
   }
 
   async function addEvent(e: FormEvent<HTMLFormElement>) {
@@ -121,11 +96,11 @@ function App() {
       setCity("");
       setDate("");
 
-      await refreshEvents();
+      await loadEvents();
 
       setSuccess("Захід успішно додано");
     } catch {
-      setError("Не вдалося додати або оновити захід");
+      setError("Не вдалося додати захід або оновити список");
     } finally {
       setBusy(false);
     }
@@ -155,11 +130,11 @@ function App() {
 
       form.reset();
 
-      await refreshEvents();
+      await loadEvents();
 
       setSuccess("Учасника зареєстровано");
     } catch {
-      setError("Не вдалося зареєструвати учасника");
+      setError("Не вдалося зареєструвати учасника або оновити список");
     } finally {
       setBusy(false);
     }
@@ -221,101 +196,18 @@ function App() {
       return (a.date || "9999-12-31").localeCompare(b.date || "9999-12-31");
     });
 
-  function exportCSV() {
-    function cell(value: string | number) {
-      let text = String(value);
-
-      if (/^\s*[=+\-@]/.test(text)) {
-        text = "'" + text;
-      }
-
-      return `"${text.replace(/"/g, '""')}"`;
-    }
-
-    const rows = [
-      ["Назва", "Місто", "Дата", "Кількість учасників", "Учасники"],
-
-      ...filteredEvents.map((event) => [
-        event.title,
-        event.city,
-        formatDate(event.date),
-        event.participants.length,
-        event.participants.join(", "),
-      ]),
-    ];
-
-    const csv = rows.map((row) => row.map(cell).join(";")).join("\r\n");
-
-    const blob = new Blob(["\uFEFF", csv], {
-      type: "text/csv;charset=utf-8;",
-    });
-
-    const url = URL.createObjectURL(blob);
-
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = "events.csv";
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   return (
     <div className="min-h-screen bg-[#18191c] text-[#dedfe3]">
-      {/* Header */}
-
-      <header className="border-b border-[#34363b]">
-        <div className="max-w-6xl mx-auto px-6 py-5 flex justify-between items-center">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-[#a3bfaf] text-[#18231c] flex items-center justify-center font-bold">
-              E
-            </div>
-
-            <span className="font-semibold tracking-wider text-sm">
-              EVENT MANAGER
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs text-gray-400">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                online === null
-                  ? "bg-gray-500"
-                  : online
-                    ? "bg-green-400"
-                    : "bg-red-400"
-              }`}
-            />
-
-            {online === null
-              ? "Connecting"
-              : online
-                ? "API Online"
-                : "API Offline"}
-          </div>
-        </div>
+      <header className="border-b border-[#34363b] py-6 text-center">
+        <a href="/" className="text-xl font-semibold tracking-wider">
+          EVENT MANAGER
+        </a>
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-10">
-        {/* Heading */}
-
-        <div className="mb-9">
-          <p className="text-xs uppercase tracking-widest text-gray-500 mb-2">
-            Dashboard / Events
-          </p>
-
-          <h1 className="text-3xl font-semibold tracking-tight">
-            Управління заходами
-          </h1>
-
-          <p className="text-sm text-gray-500 mt-2">
-            Планування подій та реєстрація учасників
-          </p>
-        </div>
+        <h1 className="text-3xl font-semibold tracking-tight mb-8">
+          Управління заходами
+        </h1>
 
         {/* Statistics */}
 
@@ -323,7 +215,7 @@ function App() {
           {stats.map((stat) => (
             <div
               key={stat.label}
-              className="px-4 py-6 border-l border-[#34363b]"
+              className="px-5 py-6 border-l border-[#34363b]"
             >
               <p className="text-xs text-gray-400 mb-3">{stat.label}</p>
 
@@ -332,7 +224,7 @@ function App() {
           ))}
         </div>
 
-        {/* Create event */}
+        {/* New event */}
 
         <section className="border border-[#34363b] p-5 mb-10">
           <h2 className="text-sm font-medium mb-4">Новий захід</h2>
@@ -362,41 +254,19 @@ function App() {
               className={`${inputStyle} scheme-dark`}
             />
 
-            <button disabled={busy} className={buttonStyle}>
+            <button disabled={busy || loading} className={buttonStyle}>
               + Додати захід
             </button>
           </form>
-
-          {error && <p className="text-red-400 text-sm mt-4">{error}</p>}
-
-          {success && <p className="text-[#a3bfaf] text-sm mt-4">{success}</p>}
         </section>
 
-        {/* Events heading */}
+        {error && <p className="text-red-400 text-sm mb-5">{error}</p>}
 
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
-          <h2 className="text-lg font-medium">Список заходів</h2>
+        {success && <p className="text-[#a3bfaf] text-sm mb-5">{success}</p>}
 
-          <div className="flex gap-2">
-            <button
-              onClick={refresh}
-              disabled={busy}
-              className="border border-[#3d3f44] hover:bg-[#292b30] disabled:opacity-50 px-3 py-2 text-xs cursor-pointer"
-            >
-              ↻ Оновити
-            </button>
+        {/* Events */}
 
-            <button
-              onClick={exportCSV}
-              disabled={filteredEvents.length === 0}
-              className="border border-[#3d3f44] hover:bg-[#292b30] disabled:opacity-50 px-3 py-2 text-xs cursor-pointer"
-            >
-              Експорт CSV
-            </button>
-          </div>
-        </div>
-
-        {/* Filters */}
+        <h2 className="text-lg font-medium mb-5">Список заходів</h2>
 
         <div className="flex flex-wrap gap-3 mb-5">
           <input
@@ -414,7 +284,6 @@ function App() {
             <option value="all">Усі заходи</option>
             <option value="upcoming">Майбутні</option>
             <option value="past">Минулі</option>
-            <option value="undated">Без дати</option>
           </select>
 
           <select
@@ -528,13 +397,13 @@ function App() {
 
                           <form
                             onSubmit={(e) => addParticipant(e, event.id)}
-                            className="flex gap-3 max-w-md"
+                            className="flex flex-wrap gap-3 max-w-md"
                           >
                             <input
                               required
                               name="name"
                               placeholder="Ім'я учасника"
-                              className={`${inputStyle} flex-1 min-w-0`}
+                              className={`${inputStyle} flex-1 min-w-32`}
                             />
 
                             <button disabled={busy} className={buttonStyle}>
@@ -554,24 +423,14 @@ function App() {
         {filteredEvents.length === 0 && (
           <div className="text-center py-12 border-b border-[#34363b]">
             <p className="text-sm text-gray-400">
-              {online === null ? "Завантаження..." : "Заходів не знайдено"}
-            </p>
-
-            <p className="text-xs text-gray-600 mt-2">
-              Додайте новий захід або змініть параметри пошуку
+              {loading ? "Завантаження..." : "Заходів не знайдено"}
             </p>
           </div>
         )}
 
-        {/* Footer */}
-
-        <div className="flex justify-between items-center mt-5 text-xs text-gray-500">
-          <span>
-            Показано {filteredEvents.length} із {events.length} заходів
-          </span>
-
-          <span>Event Manager / v2.0</span>
-        </div>
+        <p className="mt-5 text-xs text-gray-500">
+          Показано {filteredEvents.length} із {events.length} заходів
+        </p>
       </main>
     </div>
   );
